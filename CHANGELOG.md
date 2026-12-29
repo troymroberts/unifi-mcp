@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.11.0
+API versions are now tracked.
+- Built against **Network Integration API 11.1.65** (was 10.6.106), **Site Manager 1.0.0** (re-fetched; it gained
+  `/v1/whoami` without a version bump) and **Protect Integration 7.4.120** (newly bundled, reference only).
+  `specs/manifest.json` records version, docs URL, fetch date and sha256 for each; README lists them.
+- 10.6.106 → 11.1.65 is additive: 6 new Hotspot guest operations (list/get guests, end access singly or by
+  filter, issue/revoke a personal Wi-Fi password); `txPowerMode` now in the radio overview (AUTO/LOW/MEDIUM/HIGH/
+  CUSTOM/DISABLED); 900 MHz (802.11ah) radios; `WAN` network references; firewall policies gain `reportFlowEnabled`
+  and a DOMAIN source filter (up to 10,000 domains); `voucherId` on guest authorisations. Nothing removed; the
+  operations the tools call only gained response fields.
+- New `api_versions` tool: the versions built against; `check_upstream=true` fetches the current specs from
+  developer.ui.com (which redirects to the newest version) and reports drift: new version, or same version with
+  changed content, with operations/schemas added, removed or changed.
+- New `scripts/check_api_drift.py` (report, or `--update` to refresh specs + manifest).
+- New `api_key_info` tool: Site Manager `GET /v1/whoami` — key type, scopes, reachable surfaces (and whether writes
+  are allowed) and `expires_in_days`.
+
 ## 0.10.2
 - `list_ap_neighbors`: every neighbour now has `last_seen` (UTC) and `age_s` (seconds since the AP last heard it),
   from classic `last_seen` (epoch seconds or milliseconds) or `age`. New `max_age_s` filter keeps only recently heard
