@@ -72,8 +72,11 @@ UniFi fleet + Network API access.
 - Interference: list_ap_neighbors(device=, band=, same_channel_only=, min_signal=) -> which APs each AP hears (own vs
   foreign, channel, dBm); without device, a site summary + loudest_own_aps (power/channel tuning candidates). Read-only.
 - Anything not covered by a curated tool: network_api_endpoints -> network_api_describe -> network_api_request.
-- Protect (cameras/NVR): protect_list_cameras, protect_list_devices, protect_camera_snapshot, protect_events,
-  protect_license_plates, protect_api_request. Events and plates use Protect's internal API (cloud Connector).
+- Protect (cameras/NVR): protect_list_cameras, protect_list_devices, protect_get, protect_camera_snapshot,
+  protect_camera_streams, protect_app_info, protect_events, protect_license_plates, protect_api_endpoints/describe,
+  protect_api_request. With writes enabled (dry-run, then confirm=true): protect_ptz, protect_set_camera_streams,
+  protect_update_device, protect_sound, protect_output, protect_alarm, protect_pos_transaction,
+  protect_talkback_session. Events and plates use Protect's internal API (cloud Connector).
 - Writes are only available when the server runs with UNIFI_ALLOW_WRITES=true, and every write first returns
   a dry-run preview; repeat the call with confirm=true only after the user agrees.
 """
@@ -211,7 +214,7 @@ def create_server(settings: Settings | None = None, transport: httpx.AsyncBaseTr
     switch_ports = SwitchPorts(settings, resolver, network)
     ap_radios = APRadios(settings, resolver, network)
     ap_neighbors = APNeighbors(settings, resolver, network)
-    mcp = MCPServer("unifi", instructions=INSTRUCTIONS, version="0.11.0")
+    mcp = MCPServer("unifi", instructions=INSTRUCTIONS, version="0.12.0")
 
     async def fleet() -> tuple[list[dict], list[dict], dict[str, dict]]:
         hosts = await resolver.hosts()
@@ -351,8 +354,8 @@ def create_server(settings: Settings | None = None, transport: httpx.AsyncBaseTr
         key = data.get("key") or {}
         expires = key.get("expiresAt")
         if expires:
-            from datetime import datetime, timezone
-            left = datetime.fromisoformat(expires.replace("Z", "+00:00")) - datetime.now(timezone.utc)
+            from datetime import UTC, datetime
+            left = datetime.fromisoformat(expires) - datetime.now(UTC)
             data["expires_in_days"] = round(left.total_seconds() / 86400, 1)
         else:
             data["expires_in_days"] = None  # never expires
@@ -365,7 +368,7 @@ def create_server(settings: Settings | None = None, transport: httpx.AsyncBaseTr
         check_upstream=true also fetches the current
         specs from developer.ui.com and reports drift (new version, or same version with changed content):
         operations added/removed/changed and schemas changed."""
-        out: dict[str, Any] = {"plugin": "0.11.0",
+        out: dict[str, Any] = {"plugin": "0.12.0",
                                "built_against": {k: {f: v.get(f) for f in ("version", "fetched", "docs", "note")
                                                      if v.get(f)} for k, v in spec.manifest()["apis"].items()},
                                "undocumented_apis_used": spec.manifest().get("undocumented", [])}

@@ -52,11 +52,11 @@ def operations(spec: dict[str, Any] | None = None) -> list[dict[str, str]]:
     return ops
 
 
-def search(query: str | None = None, method: str | None = None) -> list[dict[str, str]]:
+def search(query: str | None = None, method: str | None = None, api: str = "network") -> list[dict[str, str]]:
     terms = (query or "").lower().split()
     return [
         op
-        for op in operations()
+        for op in operations(load(bundled(api)["file"]))
         if (not method or op["method"] == method.upper())
         and all(t in f"{op['path']} {op['summary']}".lower() for t in terms)
     ]
@@ -75,12 +75,12 @@ def _resolve(node: Any, spec: dict[str, Any], depth: int = 0) -> Any:
     return node
 
 
-def describe(method: str, path: str) -> dict[str, Any]:
-    spec = load()
+def describe(method: str, path: str, api: str = "network") -> dict[str, Any]:
+    spec = load(bundled(api)["file"])
     item = spec["paths"].get(path)
     op = item.get(method.lower()) if item else None
     if not op:
-        raise KeyError(f"{method.upper()} {path} is not in the Network API spec; use network_api_endpoints")
+        raise KeyError(f"{method.upper()} {path} is not in the {api} API spec; use {api}_api_endpoints")
     body = (op.get("requestBody") or {}).get("content", {}).get("application/json", {}).get("schema")
     return {
         "method": method.upper(),
@@ -114,7 +114,7 @@ def diff(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     """Operations added/removed, operations whose parameters/body/responses changed, and schemas
     added/removed/changed. Text-only edits (descriptions, examples) are ignored."""
     oa, ob = op_map(old), op_map(new)
-    fmt = lambda keys, ops: [f"{m} {p} - {ops[(m, p)].get('summary', '')}".rstrip(" -")  # noqa: E731
+    fmt = lambda keys, ops: [f"{m} {p} - {ops[(m, p)].get('summary', '')}".rstrip(" -")
                              for m, p in sorted(keys, key=lambda k: (k[1], k[0]))]
     changed = [f"{m} {p}" for m, p in sorted(set(oa) & set(ob), key=lambda k: (k[1], k[0]))
                if _strip(oa[(m, p)]) != _strip(ob[(m, p)])]

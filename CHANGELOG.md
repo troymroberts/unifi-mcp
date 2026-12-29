@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.12.0
+Protect tools built out against the official Protect Integration API 7.4.120 (bundled in 0.11.0).
+- Read: `protect_get` (one camera/light/sensor/siren/relay/... by name or id), `protect_app_info` (Protect version
+  vs the spec we build against), `protect_camera_streams` (RTSPS URLs per quality; they are credentials),
+  `protect_api_endpoints` / `protect_api_describe` (search the bundled Protect spec, like the Network ones).
+  `protect_list_devices` gains `ulp-users` (UniFi Identity users) and `external-arm-profiles`.
+- Write (only with `UNIFI_ALLOW_WRITES=true`; dry-run, then `confirm=true`): `protect_ptz` (preset / patrol),
+  `protect_set_camera_streams` (create/delete RTSPS), `protect_update_device` (PATCH settings), `protect_sound`
+  (sirens play/stop/test, speakers stop/test), `protect_output` (relay on/off/pulse, alarm-hub trigger),
+  `protect_alarm` (arm/disarm, current profile, external profiles), `protect_pos_transaction` (record a sale/refund
+  as a camera event), `protect_talkback_session`. Inputs are validated before any API call.
+- Not wrapped on purpose: `disable-mic-permanently` (irreversible), file uploads, the WebSocket `subscribe/*` feeds
+  (live only, no history) and the Alarm Manager webhook; `protect_api_request` still reaches them.
+- `spec.search` / `spec.describe` take `api=` (network, protect).
+
 ## 0.11.0
 API versions are now tracked.
 - Built against **Network Integration API 11.1.65** (was 10.6.106), **Site Manager 1.0.0** (re-fetched; it gained

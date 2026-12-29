@@ -45,10 +45,22 @@ An MCP server for managing UniFi deployments from Claude (or any MCP client).
 | `network_api_request` | Call any Network API path (GET runs; other methods are gated writes) |
 | `restart_device`, `power_cycle_port`, `set_guest_access`, `create_vouchers` | Curated writes (only with `UNIFI_ALLOW_WRITES=true`) |
 | `protect_list_cameras` | Protect cameras with state and which smart detections (incl. license plates) are supported/enabled |
-| `protect_list_devices` | NVRs, sensors, lights, chimes, viewers, liveviews, sirens, relays, alarm hubs, users, ... |
+| `protect_list_devices` | NVRs, sensors, lights, chimes, viewers, liveviews, sirens, relays, alarm hubs, users, Identity users, external arm profiles, ... |
 | `protect_camera_snapshot` | Current still image from a camera |
 | `protect_events` | Event history (motion, smart detections, rings, ...) for a day or the last N hours, in the NVR's timezone |
 | `protect_license_plates` | Plates read by LPR cameras for a day or window: per-plate sightings plus every detection |
+| `protect_get` | Full record of one camera, light, sensor, siren, relay, ... by name or id |
+| `protect_app_info` | Protect application version (next to the spec version the plugin is built against) |
+| `protect_camera_streams` | A camera's RTSPS stream URLs per quality (the URLs are credentials) |
+| `protect_api_endpoints` / `protect_api_describe` | Search the bundled Protect spec; parameters and body schema of one operation |
+| `protect_ptz` | *(write)* PTZ: go to a preset (−1 = home), start/stop a patrol |
+| `protect_set_camera_streams` | *(write)* Create or delete RTSPS streams per quality |
+| `protect_update_device` | *(write)* PATCH settings on a camera, light, sensor, siren, relay, chime, viewer, live view, ... |
+| `protect_sound` | *(write)* Siren play (5/10/20/30 s) / stop / test sound; speaker stop siren / test sound |
+| `protect_output` | *(write)* Relay output on/off (pulse) or alarm-hub output trigger — can open gates/doors |
+| `protect_alarm` | *(write)* Alarm Manager: arm/disarm, set the current arm profile, arm/disarm an external profile |
+| `protect_pos_transaction` | *(write)* Record a POS sale/refund as a camera event (overlay on footage) — for testing POS integrations |
+| `protect_talkback_session` | *(write)* Open a talkback session: stream URL + audio format |
 | `protect_api_request` | Any official Protect API path (writes gated) or a read-only internal Protect path |
 
 `console=` accepts a `consoles.yaml` alias, a console hostname (a unique partial match is fine) or a
@@ -151,7 +163,7 @@ fetch date and sha256 in `specs/manifest.json`):
 |---|---|---|---|
 | [Network Integration](https://developer.ui.com/network/v11.1.65/) | **11.1.65** (was 10.6.106 until 0.11.0) | 2026-12-29 | per-console tools, `network_api_*` |
 | [Site Manager](https://developer.ui.com/site-manager/v1.0.0/) | **1.0.0** | 2026-12-29 | fleet tools, `cloud_api_get`, `api_key_info` |
-| [Protect Integration](https://developer.ui.com/protect/v7.4.120/) | **7.4.120** | 2026-12-29 | reference for the protect tools (not loaded at runtime) |
+| [Protect Integration](https://developer.ui.com/protect/v7.4.120/) | **7.4.120** | 2026-12-29 | protect tools, `protect_api_endpoints`/`describe` |
 
 Not covered by any published spec (can change without notice): the Network **classic** API
 (`stat/*`, `rest/*`: radios, neighbours, port settings, reservations, health) and the Protect

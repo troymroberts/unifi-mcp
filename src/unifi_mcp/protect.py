@@ -1,7 +1,7 @@
 """UniFi Protect tools.
 
-Devices, snapshots and generic calls use the official Protect Integration API
-(``/protect/integration/v1``). Event history is not part of that API, so events and
+Devices, snapshots, streams, PTZ, alarms, sirens/relays, POS events and generic calls use the
+official Protect Integration API (``/protect/integration/v1``, spec bundled as specs/protect-*.json). Event history is not part of that API, so events and
 license plates read Protect's internal API (``/protect/api``), which the cloud Connector
 also forwards with the Site Manager key. The internal API is undocumented and may change.
 """
@@ -17,6 +17,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from . import spec
 from .client import PROTECT_APP, PROTECT_INTERNAL_APP, NetworkAPI, NetworkTarget
 from .config import Settings
 from .resolve import Resolver, ResolveError, _match
@@ -42,11 +43,17 @@ PROTECT_DEVICE_PATHS: dict[str, str] = {
     "fobs": "/v1/fobs",
     "arm-profiles": "/v1/arm-profiles",
     "users": "/v1/users",
+    "ulp-users": "/v1/ulp-users",
+    "external-arm-profiles": "/v1/external/arm-profiles",
 }
 ProtectDevice = Literal[
     "nvrs", "viewers", "liveviews", "lights", "sensors", "sirens", "speakers", "chimes", "relays",
-    "bridges", "link-stations", "alarm-hubs", "fobs", "arm-profiles", "users",
+    "bridges", "link-stations", "alarm-hubs", "fobs", "arm-profiles", "users", "ulp-users", "external-arm-profiles",
 ]
+# Kinds whose single records live at <path>/{id} and can be PATCHed.
+PatchableDevice = Literal["cameras", "lights", "sensors", "sirens", "speakers", "chimes", "relays", "bridges",
+                          "link-stations", "alarm-hubs", "fobs", "viewers", "liveviews"]
+StreamQuality = Literal["high", "medium", "low", "package"]
 SmartType = Literal["person", "vehicle", "package", "licensePlate", "face", "animal"]
 
 
@@ -112,6 +119,19 @@ def register(
         candidates = [(c["id"], c) for c in cams] + [(c.get("name") or "", c) for c in cams]
         return _match(query, candidates, "camera")["id"]
 
+    def kind_path(kind: str) -> str:
+        return "/v1/cameras" if kind == "cameras" else PROTECT_DEVICE_PATHS[kind]
+
+    async def object_id(target: NetworkTarget, kind: str, query: str) -> str:
+        """Resolve a Protect object of `kind` by id or name (cameras use the cached camera list)."""
+        if kind == "cameras":
+            return await camera_id(target, query)
+        items = await api.request(target, "GET", kind_path(kind), app=PROTECT_APP)
+        items = items.get("data", []) if isinstance(items, dict) else (items or [])
+        candidates = [(i.get("id") or "", i) for i in items] + [(i.get("name") or i.get("title") or "", i)
+                                                               for i in items]
+        return _match(query, candidates, kind.rstrip("s"))["id"]
+
     async def timezone(target: NetworkTarget, override: str | None) -> ZoneInfo:
         name = override
         if not name:
@@ -176,7 +196,8 @@ def register(
     @guard
     async def protect_list_devices(kind: ProtectDevice, console: str | None = None) -> Any:
         """Other Protect objects: nvrs, viewers, liveviews, lights, sensors, sirens, speakers, chimes,
-        relays, bridges, link-stations, alarm-hubs, fobs, arm-profiles, users."""
+        relays, bridges, link-stations, alarm-hubs, fobs, arm-profiles, users, ulp-users (UniFi Identity users),
+        external-arm-profiles."""
         target = await resolver.console(console)
         return await api.request(target, "GET", PROTECT_DEVICE_PATHS[kind], app=PROTECT_APP)
 
@@ -273,6 +294,198 @@ def register(
             "detections": detections,
             "truncated": len(events) >= limit,
         }
+
+    @mcp.tool(annotations=READ)
+    @guard
+    async def protect_get(kind: Literal["cameras"] | PatchableDevice | ProtectDevice, device: str,
+                          console: str | None = None) -> Any:
+        """Full record of one Protect object (camera, light, sensor, siren, relay, ...) by name or id."""
+        target = await resolver.console(console)
+        oid = await object_id(target, kind, device)
+        return await api.request(target, "GET", f"{kind_path(kind)}/{oid}", app=PROTECT_APP)
+
+    @mcp.tool(annotations=READ)
+    @guard
+    async def protect_app_info(console: str | None = None) -> dict[str, Any]:
+        """Protect application version on a console (GET /v1/meta/info), next to the API spec version this
+        plugin is built against."""
+        target = await resolver.console(console)
+        info = await api.request(target, "GET", "/v1/meta/info", app=PROTECT_APP)
+        return {"console": target.label, **(info or {}), "plugin_built_against": spec.bundled("protect")["version"]}
+
+    @mcp.tool(annotations=READ)
+    @guard
+    async def protect_camera_streams(camera: str, console: str | None = None) -> dict[str, Any]:
+        """Existing RTSPS stream URLs of a camera per quality (high/medium/low/package; null = not enabled).
+        The URLs embed an access token: treat them as credentials and do not paste them into shared places."""
+        target = await resolver.console(console)
+        cam = await camera_id(target, camera)
+        streams = await api.request(target, "GET", f"/v1/cameras/{cam}/rtsps-stream", app=PROTECT_APP)
+        return {"console": target.label, "camera": cam, "streams": streams}
+
+    @mcp.tool(annotations=READ)
+    async def protect_api_endpoints(search: str | None = None, method: str | None = None) -> list[dict[str, str]]:
+        """Search the bundled Protect Integration API spec by words in path/summary (e.g. 'ptz', 'siren').
+        Use protect_api_describe for parameters and body schema, protect_api_request to call one."""
+        return spec.search(search, method, api="protect")
+
+    @mcp.tool(annotations=READ)
+    @guard
+    async def protect_api_describe(method: str, path: str) -> dict[str, Any]:
+        """Parameters and request body schema for one Protect Integration API operation (path as listed)."""
+        return spec.describe(method, path, api="protect")
+
+    if settings.allow_writes:
+        @mcp.tool(annotations=WRITE)
+        @guard
+        async def protect_ptz(camera: str, action: Literal["goto", "patrol_start", "patrol_stop"],
+                              slot: int | None = None, console: str | None = None,
+                              confirm: bool = False) -> dict[str, Any]:
+            """PTZ camera: goto a preset (slot -1 = home, 0+ = saved presets), start a patrol (slot 0-4) or stop
+            the running patrol. Dry-run unless confirm=true."""
+            if action != "patrol_stop" and slot is None:
+                raise ValueError(f"{action} needs slot")
+            if action == "patrol_start" and not 0 <= slot <= 4:
+                raise ValueError("patrol slot must be 0-4")
+            target = await resolver.console(console)
+            cam = await camera_id(target, camera)
+            path = {"goto": f"/v1/cameras/{cam}/ptz/goto/{slot}",
+                    "patrol_start": f"/v1/cameras/{cam}/ptz/patrol/start/{slot}",
+                    "patrol_stop": f"/v1/cameras/{cam}/ptz/patrol/stop"}[action]
+            return await execute_write(target, "POST", path, None, confirm, app=PROTECT_APP)
+
+        @mcp.tool(annotations=WRITE)
+        @guard
+        async def protect_set_camera_streams(camera: str, action: Literal["create", "delete"],
+                                             qualities: list[StreamQuality], console: str | None = None,
+                                             confirm: bool = False) -> dict[str, Any]:
+            """Create or delete a camera's RTSPS streams for the given qualities. Deleting breaks any NVR/bridge
+            reading that stream. Dry-run unless confirm=true; create returns the new URLs (credentials)."""
+            target = await resolver.console(console)
+            cam = await camera_id(target, camera)
+            path = f"/v1/cameras/{cam}/rtsps-stream"
+            if action == "create":
+                return await execute_write(target, "POST", path, {"qualities": list(qualities)}, confirm,
+                                           app=PROTECT_APP)
+            return await execute_write(target, "DELETE", path, None, confirm, {"qualities": list(qualities)},
+                                       app=PROTECT_APP)
+
+        @mcp.tool(annotations=WRITE)
+        @guard
+        async def protect_update_device(kind: PatchableDevice, device: str, settings_patch: dict[str, Any],
+                                        console: str | None = None, confirm: bool = False) -> dict[str, Any]:
+            """PATCH settings on one Protect object (name or id), e.g. kind='cameras', settings_patch=
+            {"name": "Gate"}. Check fields first with protect_api_describe('PATCH', '/v1/<kind>/{id}').
+            Dry-run unless confirm=true."""
+            target = await resolver.console(console)
+            oid = await object_id(target, kind, device)
+            return await execute_write(target, "PATCH", f"{kind_path(kind)}/{oid}", settings_patch, confirm,
+                                       app=PROTECT_APP)
+
+        @mcp.tool(annotations=WRITE)
+        @guard
+        async def protect_sound(kind: Literal["sirens", "speakers"], device: str,
+                                action: Literal["play", "stop", "test_sound"], duration_s: Literal[5, 10, 20, 30] | None = None,
+                                volume: int | None = None, console: str | None = None,
+                                confirm: bool = False) -> dict[str, Any]:
+            """Sirens: play (duration 5/10/20/30 s), stop or test_sound (volume 1-100). Speakers: stop (their
+            siren) or test_sound (volume 0-100). Audible on site. Dry-run unless confirm=true."""
+            if action == "play" and kind != "sirens":
+                raise ValueError("only sirens can play; speakers support stop and test_sound")
+            low = 1 if kind == "sirens" else 0
+            if volume is not None and not low <= volume <= 100:
+                raise ValueError(f"volume must be {low}-100")
+            target = await resolver.console(console)
+            oid = await object_id(target, kind, device)
+            base = f"{PROTECT_DEVICE_PATHS[kind]}/{oid}"
+            if action == "play":
+                return await execute_write(target, "POST", f"{base}/play",
+                                           {"duration": duration_s} if duration_s else {}, confirm, app=PROTECT_APP)
+            if action == "stop":
+                return await execute_write(target, "POST", f"{base}/{'stop' if kind == 'sirens' else 'stop-siren'}",
+                                           None, confirm, app=PROTECT_APP)
+            return await execute_write(target, "POST", f"{base}/test-sound",
+                                       {"volume": volume} if volume is not None else {}, confirm, app=PROTECT_APP)
+
+        @mcp.tool(annotations=WRITE)
+        @guard
+        async def protect_output(kind: Literal["relays", "alarm-hubs"], device: str, output_id: int,
+                                 on: bool = True, pulse_ms: int | None = None, delay_s: int | None = None,
+                                 duration_s: int | None = None, console: str | None = None,
+                                 confirm: bool = False) -> dict[str, Any]:
+            """Switch an output: relays -> on/off (optional pulse_ms); alarm-hubs -> enable/disable trigger
+            (optional delay_s, duration_s). Can open doors/gates or set off alarms. Dry-run unless confirm=true."""
+            target = await resolver.console(console)
+            oid = await object_id(target, kind, device)
+            if kind == "relays":
+                body = {"state": "on" if on else "off"}
+                if pulse_ms is not None:
+                    body["pulseDuration"] = pulse_ms
+                path = f"/v1/relays/{oid}/outputs/{output_id}/activate"
+            else:
+                body = {"enable": on, "delay": delay_s, "duration": duration_s}
+                body = {k: v for k, v in body.items() if v is not None}
+                path = f"/v1/alarm-hubs/{oid}/outputs/{output_id}/trigger"
+            return await execute_write(target, "POST", path, body, confirm, app=PROTECT_APP)
+
+        @mcp.tool(annotations=WRITE)
+        @guard
+        async def protect_alarm(action: Literal["arm", "disarm", "set_profile", "external_arm", "external_disarm"],
+                                profile: str | None = None, console: str | None = None,
+                                confirm: bool = False) -> dict[str, Any]:
+            """Alarm Manager: arm / disarm (enable / disable the current arm profile), set_profile (make
+            `profile` current), external_arm / external_disarm (an external arm profile). profile = name or id.
+            Dry-run unless confirm=true."""
+            if action not in ("arm", "disarm") and not profile:
+                raise ValueError(f"{action} needs profile")
+            target = await resolver.console(console)
+            if action in ("arm", "disarm"):
+                return await execute_write(target, "POST", f"/v1/arm-profiles/{'enable' if action == 'arm' else 'disable'}",
+                                           None, confirm, app=PROTECT_APP)
+            if action == "set_profile":
+                pid = await object_id(target, "arm-profiles", profile)
+                return await execute_write(target, "PATCH", "/v1/arm-profiles/settings", {"armProfileId": pid},
+                                           confirm, app=PROTECT_APP)
+            pid = await object_id(target, "external-arm-profiles", profile)
+            verb = "arm" if action == "external_arm" else "disarm"
+            return await execute_write(target, "POST", f"/v1/external/arm-profiles/{pid}/actions/{verb}", None,
+                                       confirm, app=PROTECT_APP)
+
+        @mcp.tool(annotations=WRITE)
+        @guard
+        async def protect_pos_transaction(
+            camera: str, external_id: str, amount: float, type: Literal["sale", "refund"] = "sale",
+            currency: str | None = None, line_items: list[dict[str, Any]] | None = None,
+            location_id: str | None = None, location_name: str | None = None,
+            payment_types: list[str] | None = None, timestamp_ms: int | None = None,
+            console: str | None = None, confirm: bool = False,
+        ) -> dict[str, Any]:
+            """Record a point-of-sale transaction as an event on a camera so it overlays the footage (line_items
+            = [{"title", "quantity"}]). The overlay only appears where the camera recorded that window; a 200
+            means the event was stored, not that video exists. For testing POS integrations. Dry-run unless
+            confirm=true."""
+            target = await resolver.console(console)
+            cam = await camera_id(target, camera)
+            body: dict[str, Any] = {"type": type, "externalId": external_id, "amount": amount}
+            for key, value in (("currency", currency), ("lineItems", line_items), ("paymentTypes", payment_types),
+                               ("timestamp", timestamp_ms)):
+                if value is not None:
+                    body[key] = value
+            if location_id:
+                body["location"] = {"id": location_id, **({"name": location_name} if location_name else {})}
+            return await execute_write(target, "POST", f"/v1/pos/cameras/{cam}/transactions", body, confirm,
+                                       app=PROTECT_APP)
+
+        @mcp.tool(annotations=WRITE)
+        @guard
+        async def protect_talkback_session(camera: str, console: str | None = None,
+                                           confirm: bool = False) -> dict[str, Any]:
+            """Open a talkback session on a camera: returns the stream URL (a credential) and audio format
+            (codec, sampling rate, bits) to send audio to. Dry-run unless confirm=true."""
+            target = await resolver.console(console)
+            cam = await camera_id(target, camera)
+            return await execute_write(target, "POST", f"/v1/cameras/{cam}/talkback-session", None, confirm,
+                                       app=PROTECT_APP)
 
     @mcp.tool(annotations=WRITE)
     @guard
