@@ -24,6 +24,22 @@
       "fetched": "2026-12-29",
       "sha256": "2126c05c89968e1ae49eac6d93b48b8ae5c57eccb5f6a9901baa7ce502014a76",
       "note": "Used by the protect tools and protect_api_endpoints/describe."
+    },
+    "innerspace": {
+      "version": "1.3.23",
+      "file": "innerspace-1.3.23.json",
+      "docs": "https://developer.ui.com/innerspace/v1.3.23/",
+      "fetched": "2026-12-29",
+      "sha256": "537a2c7620eaad80e13eeb23c983a9a1981fc32946e615e6055ecbb6abd9add3",
+      "note": "Read-only API; used by the innerspace tools."
+    },
+    "mobility": {
+      "version": "1.0.0",
+      "file": "mobility-1.0.0.json",
+      "docs": "https://developer.ui.com/mobility/v1.0.0/",
+      "fetched": "2026-12-29",
+      "sha256": "a82ffea0e14ee9b3bba342c9723b931d354d0a50477f2e24786faa1085677e1d",
+      "note": "Cloud API on api.ui.com/v1/mobility; UniFi Mobile Routers (UMR, UMR Ultra) only. Key needs the mobility app scope."
     }
   },
   "undocumented": [

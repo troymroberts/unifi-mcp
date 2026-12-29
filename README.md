@@ -62,6 +62,15 @@ An MCP server for managing UniFi deployments from Claude (or any MCP client).
 | `protect_pos_transaction` | *(write)* Record a POS sale/refund as a camera event (overlay on footage) — for testing POS integrations |
 | `protect_talkback_session` | *(write)* Open a talkback session: stream URL + audio format |
 | `protect_api_request` | Any official Protect API path (writes gated) or a read-only internal Protect path |
+| `innerspace_floor_plans` | InnerSpace floor plans: floor number, scale, real size in metres |
+| `innerspace_device_positions` | APs/switches on the plans in metres (height, azimuth, mount, status) + each AP's nearest APs on the same floor |
+| `innerspace_unplaced` | Managed APs/switches not placed on any floor plan |
+| `innerspace_floor_plan_image` | The floor plan image |
+| `innerspace_api_request` / `innerspace_api_endpoints` | Any InnerSpace GET (e.g. `/v1/project?mode=2D`); list of operations |
+| `mobility_workspaces` | UniFi Mobility workspaces (Mobile Routers UMR / UMR Ultra), optionally with admins |
+| `mobility_devices` / `mobility_device` | Mobile Routers in a workspace; one router's WAN, cellular, Wi-Fi, VPN, firewall, plan, GPS, clients |
+| `mobility_api_endpoints` | Operations in the bundled Mobility spec |
+| `mobility_update_device` | *(write)* Rename, LAN/DHCP settings, Wi-Fi SSID + password (password masked in the dry-run) |
 
 `console=` accepts a `consoles.yaml` alias, a console hostname (a unique partial match is fine) or a
 Site Manager host id. `site=` accepts a site name, internal reference or id, and can be omitted when
@@ -164,6 +173,8 @@ fetch date and sha256 in `specs/manifest.json`):
 | [Network Integration](https://developer.ui.com/network/v11.1.65/) | **11.1.65** (was 10.6.106 until 0.11.0) | 2026-12-29 | per-console tools, `network_api_*` |
 | [Site Manager](https://developer.ui.com/site-manager/v1.0.0/) | **1.0.0** | 2026-12-29 | fleet tools, `cloud_api_get`, `api_key_info` |
 | [Protect Integration](https://developer.ui.com/protect/v7.4.120/) | **7.4.120** | 2026-12-29 | protect tools, `protect_api_endpoints`/`describe` |
+| [InnerSpace Integration](https://developer.ui.com/innerspace/v1.3.23/) | **1.3.23** | 2026-12-29 | innerspace tools (read-only API) |
+| [Mobility](https://developer.ui.com/mobility/v1.0.0/) | **1.0.0** | 2026-12-29 | mobility tools; Mobile Routers only, key needs the `mobility` scope |
 
 Not covered by any published spec (can change without notice): the Network **classic** API
 (`stat/*`, `rest/*`: radios, neighbours, port settings, reservations, health) and the Protect

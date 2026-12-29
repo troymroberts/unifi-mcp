@@ -12,7 +12,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import protect, spec
+from . import innerspace, mobility, protect, spec
 from .client import NETWORK_APP, HttpBackend, NetworkAPI, NetworkTarget, SiteManagerAPI, UniFiAPIError
 from .config import ConfigError, Settings, load_secrets_file, load_settings
 from .locate import ClientLocator
@@ -77,6 +77,11 @@ UniFi fleet + Network API access.
   protect_api_request. With writes enabled (dry-run, then confirm=true): protect_ptz, protect_set_camera_streams,
   protect_update_device, protect_sound, protect_output, protect_alarm, protect_pos_transaction,
   protect_talkback_session. Events and plates use Protect's internal API (cloud Connector).
+- InnerSpace (floor plans, read-only): innerspace_floor_plans, innerspace_device_positions (APs/switches in metres +
+  nearest APs on the same plan), innerspace_unplaced, innerspace_floor_plan_image, innerspace_api_request.
+- Mobility (UniFi Mobile Routers UMR/UMR Ultra, cloud workspaces; key needs the mobility scope): mobility_workspaces,
+  mobility_devices, mobility_device (cellular/WAN/Wi-Fi/GPS/clients); write: mobility_update_device. Cellular backup
+  units in UniFi Network (U-LTE, 5G Max) are not Mobility devices - use the Network tools for those.
 - Writes are only available when the server runs with UNIFI_ALLOW_WRITES=true, and every write first returns
   a dry-run preview; repeat the call with confirm=true only after the user agrees.
 """
@@ -214,7 +219,7 @@ def create_server(settings: Settings | None = None, transport: httpx.AsyncBaseTr
     switch_ports = SwitchPorts(settings, resolver, network)
     ap_radios = APRadios(settings, resolver, network)
     ap_neighbors = APNeighbors(settings, resolver, network)
-    mcp = MCPServer("unifi", instructions=INSTRUCTIONS, version="0.12.0")
+    mcp = MCPServer("unifi", instructions=INSTRUCTIONS, version="0.13.0")
 
     async def fleet() -> tuple[list[dict], list[dict], dict[str, dict]]:
         hosts = await resolver.hosts()
@@ -364,11 +369,11 @@ def create_server(settings: Settings | None = None, transport: httpx.AsyncBaseTr
     @mcp.tool(annotations=READ)
     @_guard
     async def api_versions(check_upstream: bool = False) -> dict[str, Any]:
-        """The UniFi API spec versions this plugin is built against (Network, Site Manager, Protect).
+        """The UniFi API spec versions this plugin is built against (Network, Site Manager, Protect, InnerSpace, Mobility).
         check_upstream=true also fetches the current
         specs from developer.ui.com and reports drift (new version, or same version with changed content):
         operations added/removed/changed and schemas changed."""
-        out: dict[str, Any] = {"plugin": "0.12.0",
+        out: dict[str, Any] = {"plugin": "0.13.0",
                                "built_against": {k: {f: v.get(f) for f in ("version", "fetched", "docs", "note")
                                                      if v.get(f)} for k, v in spec.manifest()["apis"].items()},
                                "undocumented_apis_used": spec.manifest().get("undocumented", [])}
@@ -653,6 +658,8 @@ def create_server(settings: Settings | None = None, transport: httpx.AsyncBaseTr
         return {"executed": True, **preview, "result": result}
 
     protect.register(mcp, settings, resolver, network, execute_write, _guard)
+    innerspace.register(mcp, resolver, network, _guard)
+    mobility.register(mcp, settings, sm, _guard)
 
     @mcp.tool(annotations=WRITE)
     @_guard

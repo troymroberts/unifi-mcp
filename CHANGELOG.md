@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.13.0
+InnerSpace (UniFi's floor-plan / RF-planning app) support, built against the InnerSpace Integration API 1.3.23
+(bundled; `api_versions` now tracks it). The API is read-only: 6 GETs.
+- `innerspace_floor_plans` (scale, size in metres), `innerspace_device_positions` (APs and switches placed on the plans,
+  converted from pixels to metres with each plan's pixels-per-metre + origin; AP height/azimuth/mount/status; nearest
+  APs on the same floor with distances), `innerspace_unplaced` (managed devices not on any plan),
+  `innerspace_floor_plan_image`, `innerspace_api_request` (any GET, e.g. `/v1/project`) and `innerspace_api_endpoints`.
+- The api_versions drift test now covers every API in the manifest.
+
+UniFi Mobility support (API 1.0.0, bundled and tracked): cloud API on api.ui.com for UniFi Mobile Routers (UMR,
+UMR Ultra) in Mobility workspaces. Cellular backup units adopted in UniFi Network (U-LTE, 5G Max) are not part of it.
+The API key needs the `mobility` app scope (`write:mobility` for changes).
+- `mobility_workspaces` (+ admins), `mobility_devices`, `mobility_device` (WAN, cellular signal/ISP/data usage, Wi-Fi,
+  VPN, firewall rules, subscription, GPS; optional clients), `mobility_api_endpoints`.
+- Write (gated, dry-run then confirm): `mobility_update_device` - rename, LAN/DHCP, Wi-Fi SSID + password; the
+  password is masked in previews and results.
+- `SiteManagerAPI.request()` for non-GET cloud calls.
+
 ## 0.12.0
 Protect tools built out against the official Protect Integration API 7.4.120 (bundled in 0.11.0).
 - Read: `protect_get` (one camera/light/sensor/siren/relay/... by name or id), `protect_app_info` (Protect version

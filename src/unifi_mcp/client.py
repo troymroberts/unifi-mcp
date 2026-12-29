@@ -25,6 +25,7 @@ NETWORK_APP = "network/integration"
 NETWORK_LEGACY_APP = "network/api"  # classic controller API; the Connector proxies it with the same key
 PROTECT_APP = "protect/integration"
 PROTECT_INTERNAL_APP = "protect/api"
+INNERSPACE_APP = "innerspace/integration"
 
 
 class UniFiAPIError(Exception):
@@ -172,6 +173,9 @@ class SiteManagerAPI:
 
     async def post(self, path: str, body: Any) -> Any:
         return await self.backend.request("POST", f"{self.base_url}{path}", self._key(), json=body)
+
+    async def request(self, method: str, path: str, params: dict[str, Any] | None = None, body: Any = None) -> Any:
+        return await self.backend.request(method, f"{self.base_url}{path}", self._key(), params=params, json=body)
 
     async def get_all(self, path: str, params: dict[str, Any] | None = None) -> list[Any]:
         """Follow nextToken pagination."""
