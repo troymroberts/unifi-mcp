@@ -3,12 +3,11 @@ import json
 
 import httpx
 import pytest
+from test_server import call
 
 from unifi_mcp import spec
 from unifi_mcp.config import Settings
 from unifi_mcp.server import create_server
-
-from test_server import call
 
 
 def test_manifest_matches_bundled_files():

@@ -44,8 +44,22 @@ class FakeProtect:
             return httpx.Response(200, json={"timezone": "America/Port_of_Spain"})
         if path.endswith("/protect/api/events"):
             return httpx.Response(200, json=EVENTS)
+        if path.endswith("/protect/integration/v1/sirens"):
+            return httpx.Response(200, json=[{"id": "sir-1", "name": "Yard Siren"}])
+        if path.endswith("/protect/integration/v1/relays"):
+            return httpx.Response(200, json=[{"id": "rel-1", "name": "Gate Relay"}])
+        if path.endswith("/protect/integration/v1/arm-profiles"):
+            return httpx.Response(200, json=[{"id": "ap-1", "name": "Night"}])
+        if path.endswith("/protect/integration/v1/meta/info"):
+            return httpx.Response(200, json={"applicationVersion": "7.4.118"})
+        if path.endswith("/cameras/cam-door/rtsps-stream") and request.method == "GET":
+            return httpx.Response(200, json={"high": "rtsps://x/tok", "medium": None, "low": None, "package": None})
+        if path.endswith("/protect/integration/v1/cameras/cam-door"):
+            return httpx.Response(200, json=CAMERAS[1])
         if request.method != "GET":
-            return httpx.Response(200, json={"ok": True})
+            if path.endswith("/transactions"):
+                return httpx.Response(200, json={"created": True, "eventId": "ev-9"})
+            return httpx.Response(204)
         return httpx.Response(404, json={"message": f"unexpected {path}"})
 
 
@@ -102,3 +116,57 @@ async def test_protect_writes_gated(fake):
                          path="/v1/cameras/cam-door", console="Office-UDM", body={"name": "x"})
     assert preview["dry_run"] and preview["app"] == "protect/integration"
     assert not [r for r in fake.requests if r.method != "GET"]
+
+
+async def test_protect_reads(fake):
+    srv = server(fake)
+    assert (await call(srv, "protect_get", kind="cameras", device="front door", console="Office-UDM"))["id"] == "cam-door"
+    info = await call(srv, "protect_app_info", console="Office-UDM")
+    assert info["applicationVersion"] == "7.4.118" and info["plugin_built_against"]
+    streams = await call(srv, "protect_camera_streams", camera="Front Door", console="Office-UDM")
+    assert streams["streams"]["high"].startswith("rtsps://")
+    assert any(op["path"] == "/v1/cameras/{id}/ptz/goto/{slot}" for op in await call(srv, "protect_api_endpoints", search="ptz"))
+    described = await call(srv, "protect_api_describe", method="POST", path="/v1/pos/cameras/{id}/transactions")
+    assert "externalId" in described["requestBody"]["properties"]
+
+
+async def test_protect_write_tools_absent_without_writes(fake):
+    names = {t.name for t in await server(fake).list_tools()}
+    assert "protect_ptz" not in names and "protect_get" in names
+    names = {t.name for t in await server(fake, allow_writes=True).list_tools()}
+    assert {"protect_ptz", "protect_set_camera_streams", "protect_update_device", "protect_sound", "protect_output",
+            "protect_alarm", "protect_pos_transaction", "protect_talkback_session"} <= names
+
+
+@pytest.mark.parametrize("tool,args,method,path_end,body", [
+    ("protect_ptz", {"camera": "Front Door", "action": "goto", "slot": -1}, "POST", "/cameras/cam-door/ptz/goto/-1", None),
+    ("protect_ptz", {"camera": "Front Door", "action": "patrol_stop"}, "POST", "/cameras/cam-door/ptz/patrol/stop", None),
+    ("protect_set_camera_streams", {"camera": "Front Door", "action": "create", "qualities": ["high"]}, "POST",
+     "/cameras/cam-door/rtsps-stream", {"qualities": ["high"]}),
+    ("protect_sound", {"kind": "sirens", "device": "yard", "action": "play", "duration_s": 10}, "POST",
+     "/sirens/sir-1/play", {"duration": 10}),
+    ("protect_output", {"kind": "relays", "device": "Gate Relay", "output_id": 0, "pulse_ms": 500}, "POST",
+     "/relays/rel-1/outputs/0/activate", {"state": "on", "pulseDuration": 500}),
+    ("protect_alarm", {"action": "set_profile", "profile": "night"}, "PATCH", "/arm-profiles/settings",
+     {"armProfileId": "ap-1"}),
+    ("protect_pos_transaction", {"camera": "Front Door", "external_id": "260-1-1", "amount": 12.5,
+                                 "line_items": [{"title": "Cement", "quantity": 2}]}, "POST",
+     "/pos/cameras/cam-door/transactions",
+     {"type": "sale", "externalId": "260-1-1", "amount": 12.5, "lineItems": [{"title": "Cement", "quantity": 2}]}),
+])
+async def test_protect_write_tools_dry_run_then_execute(fake, tool, args, method, path_end, body):
+    srv = server(fake, allow_writes=True)
+    preview = await call(srv, tool, console="Office-UDM", **args)
+    assert preview["dry_run"] and preview["method"] == method and preview["path"].endswith(path_end)
+    assert preview["body"] == body and not [r for r in fake.requests if r.method != "GET"]
+    done = await call(srv, tool, console="Office-UDM", confirm=True, **args)
+    sent = [r for r in fake.requests if r.method != "GET"]
+    assert done["executed"] and len(sent) == 1 and sent[0].url.path.endswith(path_end)
+
+
+async def test_protect_write_validation(fake):
+    srv = server(fake, allow_writes=True)
+    with pytest.raises(Exception, match="needs slot"):
+        await call(srv, "protect_ptz", camera="Front Door", action="goto", console="Office-UDM")
+    with pytest.raises(Exception, match="only sirens can play"):
+        await call(srv, "protect_sound", kind="speakers", device="x", action="play", console="Office-UDM")
