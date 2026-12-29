@@ -53,6 +53,7 @@ PATH_PARAM_RE = re.compile(r"\{(\w+)\}")
 INSTRUCTIONS = """\
 UniFi fleet + Network API access.
 - Fleet (all consoles, via api.ui.com Site Manager): list_consoles, list_cloud_sites, list_cloud_devices, fleet_health.
+- Key + API versions: api_key_info (scopes, expiry); api_versions(check_upstream=) -> spec versions built against + drift.
 - Per console: pass console= as a consoles.yaml alias (e.g. 'home'), a console hostname (partial is fine if
   unique) or a Site Manager host id. Cloud consoles go through the Connector; local aliases go direct.
 - site= accepts a site name, internal reference or id; omit it when the console has one site.
@@ -210,7 +211,7 @@ def create_server(settings: Settings | None = None, transport: httpx.AsyncBaseTr
     switch_ports = SwitchPorts(settings, resolver, network)
     ap_radios = APRadios(settings, resolver, network)
     ap_neighbors = APNeighbors(settings, resolver, network)
-    mcp = MCPServer("unifi", instructions=INSTRUCTIONS, version="0.10.2")
+    mcp = MCPServer("unifi", instructions=INSTRUCTIONS, version="0.11.0")
 
     async def fleet() -> tuple[list[dict], list[dict], dict[str, dict]]:
         hosts = await resolver.hosts()
@@ -340,6 +341,43 @@ def create_server(settings: Settings | None = None, transport: httpx.AsyncBaseTr
         if not path.startswith("/v1/") or path.startswith("/v1/connector"):
             raise ValueError("path must start with /v1/ (use network_api_request for console calls)")
         return await sm.get(path, query)
+
+    @mcp.tool(annotations=READ)
+    @_guard
+    async def api_key_info() -> dict[str, Any]:
+        """What the Site Manager API key is: type, owner, scopes, which API surfaces it reaches (and whether
+        writes are allowed there) and when it expires (Site Manager GET /v1/whoami)."""
+        data = (await sm.get("/v1/whoami")).get("data") or {}
+        key = data.get("key") or {}
+        expires = key.get("expiresAt")
+        if expires:
+            from datetime import datetime, timezone
+            left = datetime.fromisoformat(expires.replace("Z", "+00:00")) - datetime.now(timezone.utc)
+            data["expires_in_days"] = round(left.total_seconds() / 86400, 1)
+        else:
+            data["expires_in_days"] = None  # never expires
+        return data
+
+    @mcp.tool(annotations=READ)
+    @_guard
+    async def api_versions(check_upstream: bool = False) -> dict[str, Any]:
+        """The UniFi API spec versions this plugin is built against (Network, Site Manager, Protect).
+        check_upstream=true also fetches the current
+        specs from developer.ui.com and reports drift (new version, or same version with changed content):
+        operations added/removed/changed and schemas changed."""
+        out: dict[str, Any] = {"plugin": "0.11.0",
+                               "built_against": {k: {f: v.get(f) for f in ("version", "fetched", "docs", "note")
+                                                     if v.get(f)} for k, v in spec.manifest()["apis"].items()},
+                               "undocumented_apis_used": spec.manifest().get("undocumented", [])}
+        if check_upstream:
+            async with httpx.AsyncClient(timeout=settings.timeout, transport=transport) as client:
+                out["upstream"] = []
+                for api in spec.manifest()["apis"]:
+                    try:
+                        out["upstream"].append(await spec.check_upstream(client, api))
+                    except (httpx.HTTPError, ValueError) as e:
+                        out["upstream"].append({"api": api, "error": str(e)})
+        return out
 
     # ---------------------------------------------------------------- per console (Network API)
 
@@ -587,7 +625,7 @@ def create_server(settings: Settings | None = None, transport: httpx.AsyncBaseTr
 
     @mcp.tool(annotations=READ)
     async def network_api_endpoints(search: str | None = None, method: str | None = None) -> list[dict[str, str]]:
-        """Search the Network Integration API (v10.6.106) operations by words in path/summary,
+        """Search the bundled Network Integration API spec (version: api_versions) by words in path/summary,
         e.g. search='firewall policy'. Use network_api_describe for parameters and body schema."""
         return spec.search(search, method)
 

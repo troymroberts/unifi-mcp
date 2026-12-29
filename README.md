@@ -5,7 +5,7 @@ An MCP server for managing UniFi deployments from Claude (or any MCP client).
 - **Fleet view** across every console on your UniFi account, through the
   [Site Manager API](https://developer.ui.com/site-manager/v1.0.0/) at `api.ui.com`.
 - **Per-console control** through the official
-  [Network Integration API](https://developer.ui.com/network/v10.6.106/), reached either through the
+  [Network Integration API](https://developer.ui.com/network/v11.1.65/), reached either through the
   Site Manager **Connector** (`/v1/connector/consoles/{id}/network/integration/...`, no VPN needed)
   or directly on a local console (`https://<console>/proxy/network/integration/...`).
 - **Read-only by default.** Write tools only exist when `UNIFI_ALLOW_WRITES=true`, and every write
@@ -20,6 +20,8 @@ An MCP server for managing UniFi deployments from Claude (or any MCP client).
 | `list_cloud_devices` | Every device in the fleet; filter by console, status, product line, `needs_update` |
 | `fleet_health` | One-call summary: disconnected consoles, problem sites, devices needing updates |
 | `get_isp_metrics` | Per-site ISP latency/packet loss/uptime over 24h, 7d or 30d (`raw` for every period) |
+| `api_key_info` | The Site Manager key's type, scopes, reachable API surfaces (and whether writes are allowed) and expiry (`/v1/whoami`) |
+| `api_versions` | Spec versions the plugin is built against; `check_upstream=true` reports drift from developer.ui.com |
 | `cloud_api_get` | Any read-only Site Manager path (e.g. `/v1/sd-wan-configs`) |
 | `list_sites` | Network sites on one console |
 | `list_devices`, `get_device` | Adopted devices; one device's details plus latest statistics |
@@ -140,5 +142,30 @@ uv sync
 uv run pytest
 ```
 
-The API specs are bundled in `src/unifi_mcp/specs/`; refresh them from `developer.ui.com/llms.txt`
-when Ubiquiti publishes a new Network version.
+## API versions
+
+The plugin is built against these UniFi API specs (bundled in `src/unifi_mcp/specs/`, recorded with
+fetch date and sha256 in `specs/manifest.json`):
+
+| API | Built against | Fetched | Used for |
+|---|---|---|---|
+| [Network Integration](https://developer.ui.com/network/v11.1.65/) | **11.1.65** (was 10.6.106 until 0.11.0) | 2026-12-29 | per-console tools, `network_api_*` |
+| [Site Manager](https://developer.ui.com/site-manager/v1.0.0/) | **1.0.0** | 2026-12-29 | fleet tools, `cloud_api_get`, `api_key_info` |
+| [Protect Integration](https://developer.ui.com/protect/v7.4.120/) | **7.4.120** | 2026-12-29 | reference for the protect tools (not loaded at runtime) |
+
+Not covered by any published spec (can change without notice): the Network **classic** API
+(`stat/*`, `rest/*`: radios, neighbours, port settings, reservations, health) and the Protect
+**internal** API (events, licence plates).
+
+Ubiquiti has changed the Site Manager spec without bumping 1.0.0 (adding `/v1/whoami`), so drift is
+judged on the content hash as well as the version. To check:
+
+```bash
+uv run python scripts/check_api_drift.py           # report; exit 1 if anything drifted
+uv run python scripts/check_api_drift.py --update  # replace drifted specs + manifest
+```
+
+or ask Claude for `api_versions(check_upstream=true)`. `developer.ui.com/<api>/` redirects to the newest
+version, so no version numbers need to be supplied. After an update: run the tests, read the diff for
+removed or changed operations the tools call, bump the version and note the new spec versions in the
+CHANGELOG.

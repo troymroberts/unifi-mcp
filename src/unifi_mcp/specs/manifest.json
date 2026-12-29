@@ -1,0 +1,33 @@
+{
+  "_comment": "API specs this plugin is built against. Refresh with scripts/check_api_drift.py --update; the tool api_versions(check_upstream=true) reports drift.",
+  "apis": {
+    "network": {
+      "version": "11.1.65",
+      "file": "network-11.1.65.json",
+      "docs": "https://developer.ui.com/network/v11.1.65/",
+      "fetched": "2026-12-29",
+      "sha256": "3fd67953a10915da26e6d6b9f2ce82a719fe6a00cff95e9d121478b378054b84",
+      "previous": "10.6.106"
+    },
+    "site-manager": {
+      "version": "1.0.0",
+      "file": "site-manager-1.0.0.json",
+      "docs": "https://developer.ui.com/site-manager/v1.0.0/",
+      "fetched": "2026-12-29",
+      "sha256": "bd780d49e00ddd114871e69ec1cabdd31c2fd2963a37386be0a1f9809d25ac7a",
+      "note": "Ubiquiti changes this spec without bumping 1.0.0 (whoami added by 2026-12-29), so compare sha256 too."
+    },
+    "protect": {
+      "version": "7.4.120",
+      "file": "protect-7.4.120.json",
+      "docs": "https://developer.ui.com/protect/v7.4.120/",
+      "fetched": "2026-12-29",
+      "sha256": "2126c05c89968e1ae49eac6d93b48b8ae5c57eccb5f6a9901baa7ce502014a76",
+      "note": "Reference only: protect tools call these paths but the spec is not used at runtime."
+    }
+  },
+  "undocumented": [
+    "Network classic API (stat/*, rest/*) used by radios/neighbors/ports/reservations/health tools",
+    "Protect internal API (events, license plates)"
+  ]
+}
