@@ -36,7 +36,7 @@ def test_diff_reports_added_removed_changed():
 def docs_transport(version: str, body: bytes):
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path in ("/network/", "/site-manager/", "/protect/"):
+        if path.strip("/") in spec.manifest()["apis"] and path.endswith("/"):
             api = path.strip("/")
             v = version if api == "network" else spec.bundled(api)["version"]
             return httpx.Response(302, headers={"location": f"https://developer.ui.com/{api}/v{v}/gettingstarted"})
@@ -44,7 +44,7 @@ def docs_transport(version: str, body: bytes):
             return httpx.Response(200, text="docs")
         if path == f"/network/v{version}/openapi.json":
             return httpx.Response(200, content=body)
-        for api in ("site-manager", "protect"):
+        for api in [a for a in spec.manifest()["apis"] if a != "network"]:
             if path == f"/{api}/v{spec.bundled(api)['version']}/openapi.json":
                 return httpx.Response(200, content=spec._read(spec.bundled(api)["file"]))
         return httpx.Response(404)
@@ -68,7 +68,7 @@ async def test_api_versions_tool():
     out = await call(srv, "api_versions")
     assert out["built_against"]["network"]["version"] == spec.NETWORK_VERSION and "upstream" not in out
     out = await call(srv, "api_versions", check_upstream=True)
-    assert [u["status"] for u in out["upstream"]] == ["current"] * 3
+    assert [u["status"] for u in out["upstream"]] == ["current"] * len(spec.manifest()["apis"])
 
 
 async def test_api_key_info_tool():
